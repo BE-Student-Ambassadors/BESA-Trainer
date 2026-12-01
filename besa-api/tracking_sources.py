@@ -414,7 +414,49 @@ def diff_slides(old: dict, new: dict) -> dict:
             "elementsRemoved": removed, "textBoxesEdited": edited, "charsAdded": chars}
 
 
-#what one Sheets/Slides file did during the visit, given its clock-in copy. No copy (the baseline call never landed,
+#Docs, like Sheets, has no per-person history through the API, so it's compared against the clock-in copy too: a hash and
+#word count per paragraph (the text itself isn't kept). Table cells and every tab of the doc count.
+def _doc_paragraphs(content: list) -> list[str]:
+    texts = []
+    for element in content or []:
+        paragraph = element.get("paragraph")
+        if paragraph:
+            text = "".join(((part.get("textRun") or {}).get("content") or "") for part in paragraph.get("elements") or []).strip()
+            if text:
+                texts.append(text)
+        for row in (element.get("table") or {}).get("tableRows") or []:
+            for cell in row.get("tableCells") or []:
+                texts += _doc_paragraphs(cell.get("content"))
+    return texts
+
+
+def _doc_tab_bodies(tabs: list) -> list:
+    bodies = []
+    for tab in tabs or []:
+        bodies.append(((tab.get("documentTab") or {}).get("body") or {}).get("content"))
+        bodies += _doc_tab_bodies(tab.get("childTabs"))
+    return bodies
+
+
+def doc_snapshot(file_id: str) -> dict:
+    doc = _google_get(f"https://docs.googleapis.com/v1/documents/{quote(file_id, safe='')}", {"includeTabsContent": "true"})
+    bodies = _doc_tab_bodies(doc.get("tabs")) or [(doc.get("body") or {}).get("content")]
+    texts = [text for body in bodies for text in _doc_paragraphs(body)]
+    return {"title": doc.get("title") or file_id,
+            "paragraphs": [[zlib.crc32(text.encode()), len(text.split())] for text in texts]}
+
+
+def diff_doc(old: dict, new: dict) -> dict:
+    old_hashes, new_hashes = Counter(h for h, _ in old["paragraphs"]), Counter(h for h, _ in new["paragraphs"])
+    added, removed = sum((new_hashes - old_hashes).values()), sum((old_hashes - new_hashes).values())
+    words = sum(w for _, w in new["paragraphs"]) - sum(w for _, w in old["paragraphs"])
+    #a paragraph that was edited shows up as one gone and one new
+    changed = min(added, removed)
+    return {"paragraphsAdded": added - changed, "paragraphsChanged": changed, "paragraphsRemoved": removed - changed,
+            "wordsAdded": max(0, words), "wordsRemoved": max(0, -words)}
+
+
+#what one Sheets/Slides/Docs file did during the visit, given its clock-in copy. No copy (the baseline call never landed,
 #or the file was added since) still reports who edited it, just not how much.
 def google_file_result(file_id: str, snapshot, diff, baseline: dict | None, emails: list, since: datetime, until: datetime) -> dict:
     current = snapshot(file_id)
@@ -434,7 +476,9 @@ def describe_changes(changes: dict | None) -> str:
     labels = {"rowsAdded": "rows added", "rowsChanged": "rows changed", "rowsRemoved": "rows removed", "cellsFilled": "cells filled",
               "slidesAdded": "slides added", "slidesRemoved": "slides removed", "slidesReordered": "slide order changed",
               "elementsMoved": "elements rearranged", "elementsAdded": "elements added", "elementsRemoved": "elements removed",
-              "textBoxesEdited": "text boxes edited", "charsAdded": "characters of text added"}
+              "textBoxesEdited": "text boxes edited", "charsAdded": "characters of text added",
+              "paragraphsAdded": "paragraphs added", "paragraphsChanged": "paragraphs changed",
+              "paragraphsRemoved": "paragraphs removed", "wordsAdded": "words added", "wordsRemoved": "words removed"}
     parts = [f"{changes[k]} {label}" for k, label in labels.items() if changes.get(k)]
     return ", ".join(parts) or "no changes"
 

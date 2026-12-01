@@ -68,7 +68,7 @@ Share every tracked sheet, deck and calendar with ucscbesa@ucsc.edu. List the ca
 
 ### What each source can and can't see
 
-- **Sheets and Slides** have no history of who typed what. The kiosk copies each file at clock-in (a hash per row, or each element's position and text) and compares it at clock-out. Drive's revision list says who edited the file, but it can lag by a few minutes.
+- **Sheets, Slides and Docs** have no history of who typed what. The kiosk copies each file at clock-in (a hash per row, each element's position and text, or a hash and word count per paragraph) and compares it at clock-out. Drive's revision list says who edited the file, but it can lag by a few minutes.
 - **Slides animations** aren't in the Slides API, so Outreach Slides asks for them as a number.
 - **Gmail** counts everything sent from the shared account while someone was clocked in, so two people clocked in at once both see the same emails and untick what wasn't theirs.
 - **The booking database** can't say who made a change, and guests make changes too. Everything changed during the visit is listed unticked for the member to claim. Guests' contact details are never stored or shown, only that they changed.

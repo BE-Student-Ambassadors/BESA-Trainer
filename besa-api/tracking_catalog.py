@@ -12,6 +12,7 @@ MEASURE_TYPES = {
     "github": "auto",
     "google_sheets": "auto",
     "google_slides": "auto",
+    "google_docs": "auto",
     "gmail": "auto",
     "google_calendar": "auto",
     "booking_db": "auto",

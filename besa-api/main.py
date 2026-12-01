@@ -32,7 +32,7 @@ from google.oauth2 import service_account as gcp_service_account
 from tracking_catalog import DEFAULT_PROJECTS, MEASURE_TYPES, SLUGWORKS_COURSE, course_items
 from tracking_sources import (
     BOOKING_COLLECTIONS, SourceUnavailable, booking_changes, calendar_changes, clean_google_file_id, clean_repo, custom_api_call, describe_changes,
-    diff_sheet, diff_slides, github_changes, github_metrics, github_summary, github_token_status, gmail_sent, google_connected, google_doc_blocks, google_file_result, grade_day, measure_result, sheet_snapshot,
+    diff_doc, diff_sheet, diff_slides, doc_snapshot, github_changes, github_metrics, github_summary, github_token_status, gmail_sent, google_connected, google_doc_blocks, google_file_result, grade_day, measure_result, sheet_snapshot,
     slides_snapshot, strip_private_booking_fields,
 )
 
@@ -2829,7 +2829,7 @@ GRADE_MAX_ATTEMPTS = 5
 GRADE_MAX_SCREENSHOT_PAIRS = 4
 BAD_GRADES = ("B", "C")
 #the sources a shared account or database feeds, where only the member knows what was really theirs
-CONFIRMED_MEASURE_TYPES = {"gmail", "google_calendar", "booking_db", "google_sheets", "google_slides", "github"}
+CONFIRMED_MEASURE_TYPES = {"gmail", "google_calendar", "booking_db", "google_sheets", "google_slides", "google_docs", "github"}
 #what the trainer pages report (see logWorkEvent) - tour/question checkpoints are practice, the rest is data input
 PRACTICE_EVENT_KINDS = {"tour_checkpoint", "question_checkpoint"}
 DATA_EVENT_KINDS = {"question_set_created", "question_set_saved", "question_set_deleted", "tour_draft_uploaded"}
@@ -2955,6 +2955,8 @@ def trackingBaseline(request_data: BaselineRequest, root_user: dict = Depends(re
                 jobs.update({f"sheet-{f}": (lambda f=f: sheet_snapshot(f)) for f in measure.get("fileIds") or []})
             elif google_connected() and measure["type"] == "google_slides":
                 jobs.update({f"slides-{f}": (lambda f=f: slides_snapshot(f)) for f in measure.get("fileIds") or []})
+            elif google_connected() and measure["type"] == "google_docs":
+                jobs.update({f"doc-{f}": (lambda f=f: doc_snapshot(f)) for f in measure.get("fileIds") or []})
 
     def run(item):
         key, job = item
@@ -3080,6 +3082,8 @@ def _run_measure(db, uid: str, project: dict, measure: dict, identity: dict, sin
         return _google_files_measure(uid, measure, identity, since, until, "sheet", sheet_snapshot, diff_sheet)
     if kind == "google_slides":
         return _google_files_measure(uid, measure, identity, since, until, "slides", slides_snapshot, diff_slides)
+    if kind == "google_docs":
+        return _google_files_measure(uid, measure, identity, since, until, "doc", doc_snapshot, diff_doc)
     if kind == "gmail":
         return gmail_sent(since, until)
     if kind == "google_calendar":
@@ -3758,7 +3762,7 @@ def _clean_measure(raw: MeasureConfig, existing: dict | None) -> dict:
         if None in repos:
             raise HTTPException(status_code=400, detail="Repositories look like owner/name or a GitHub link.")
         measure["repos"] = list(dict.fromkeys(repos))
-    elif raw.type in ("google_sheets", "google_slides"):
+    elif raw.type in ("google_sheets", "google_slides", "google_docs"):
         files = [clean_google_file_id(f) for f in raw.fileIds if f.strip()]
         if None in files:
             raise HTTPException(status_code=400, detail="Paste the link to the Google file.")

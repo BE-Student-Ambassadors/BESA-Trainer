@@ -14,6 +14,7 @@ const MEASURE_KINDS: {type: string, label: string, hint: string}[] = [
     {type: "github", label: "GitHub commits", hint: "Commits by them while clocked in, matched by email then name."},
     {type: "google_sheets", label: "Google Sheets", hint: "Rows and cells added since they clocked in."},
     {type: "google_slides", label: "Google Slides", hint: "Slides, rearranging and text since they clocked in. Animations can't be seen, so add a number for those."},
+    {type: "google_docs", label: "Google Docs", hint: "Paragraphs and words written or edited since they clocked in."},
     {type: "gmail", label: "Gmail sent", hint: "Emails sent from the connected account while they were clocked in."},
     {type: "google_calendar", label: "Google Calendar changes", hint: "Uses the calendars listed above."},
     {type: "booking_db", label: "BESA Booking database", hint: "Every change while clocked in, for them to tick off."},
@@ -46,6 +47,7 @@ function MeasureFields({measure, onChange}: {measure: TrackingMeasureConfig, onC
                 placeholder="One repository per line: owner/name or a GitHub link" aria-label="Repositories"/>
         case "google_sheets":
         case "google_slides":
+        case "google_docs":
             return <textarea className={INPUT} rows={2} value={lines(measure.fileIds)} onChange={(e) => onChange({...measure, fileIds: e.target.value.split("\n")})}
                 placeholder="One link per line. The connected account needs access to each file." aria-label="File links"/>
         case "custom_api":
@@ -178,8 +180,8 @@ function setupNotes(project: TrackingProject, connections: {google: boolean}, ca
     const notes: string[] = []
     for (const m of project.measures) {
         if (m.type === "github" && !(m.repos || []).length) notes.push(`${m.label}: needs a repository`)
-        if ((m.type === "google_sheets" || m.type === "google_slides") && !(m.fileIds || []).length) notes.push(`${m.label}: needs a file`)
-        if (["google_sheets", "google_slides", "gmail", "google_calendar"].includes(m.type) && !connections.google) notes.push(`${m.label}: Google isn't connected`)
+        if (["google_sheets", "google_slides", "google_docs"].includes(m.type) && !(m.fileIds || []).length) notes.push(`${m.label}: needs a file`)
+        if (["google_sheets", "google_slides", "google_docs", "gmail", "google_calendar"].includes(m.type) && !connections.google) notes.push(`${m.label}: Google isn't connected`)
         if (m.type === "google_calendar" && calendars.length === 0) notes.push(`${m.label}: no calendars listed`)
     }
     return [...new Set(notes)]
@@ -239,7 +241,7 @@ export default function ManageProjects(): JSX.Element {
             <section className="bg-gray-800 rounded-2xl p-3 sm:p-6">
                 <h2 className="text-2xl tracking-wide mb-3">Connections</h2>
                 <ul className="text-sm flex flex-col gap-1">
-                    <li>{connections.google ? "Connected" : "Not connected"}: Google (Gmail, Calendar, Sheets, Slides)</li>
+                    <li>{connections.google ? "Connected" : "Not connected"}: Google (Gmail, Calendar, Sheets, Slides, Docs)</li>
                     <li>
                         {connections.github === "ok" ? "Connected" : connections.github === "rejected" ? "Token rejected, so replace it. Public repos still work, a few lookups an hour"
                             : "No token, so limited to a few lookups an hour"}: GitHub
