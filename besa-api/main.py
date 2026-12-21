@@ -56,7 +56,7 @@ def _get_genai_client():
         _genai_client = genai.Client()
     return _genai_client
 
-FIREBASE_CRED_PATH = "./besa-trainer-api-firebase-adminsdk-fbsvc-f685a6ef51.json"
+FIREBASE_CRED_PATH = "./serviceAccountKey.json"
 
 # Firebase SDK - the local service-account file is only present (and gitignored) on a dev machine.
 # Deployed on Cloud Functions/Cloud Run, there's no file at all: the function's own runtime service

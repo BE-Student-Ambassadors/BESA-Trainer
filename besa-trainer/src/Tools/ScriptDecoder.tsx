@@ -10,9 +10,51 @@ export type Line = {
     text: string //contains actual line text.
 }
 
+const VTT_STAMP = String.raw`\d+(?::\d+){1,2}(?:[.,]\d+)?`
+const TIMING_LINE = new RegExp(String.raw`^[ \t]*(${VTT_STAMP})[ \t]*-->[ \t]*(${VTT_STAMP})(?=\s|$)`, "gm")
+const IMPLAUSIBLE_JUMP_SECONDS = 30 * 60
+const MAX_OVERLAP_SECONDS = 5
+
+//reads one loosely written timestamp. "04:36:180" is ambiguous - MM:SS:mmm with a colon typed for the dot, or
+//HH:MM:SS - so it's only read as hours if that doesn't leap far past `near`, the time just before it in the script.
+function parseStamp(stamp: string, near: number): number {
+    const parts = stamp.replace(",", ".").split(":")
+    const asWritten = parts.reduce((total, part) => total * 60 + Number(part), 0)
+    if (parts.length < 3) {
+        return asWritten
+    }
+    const [minutes, seconds, fraction] = parts
+    const colonForDot = Number(minutes) * 60 + Number(`${seconds}.${fraction.split(".")[0]}`)
+    return /^\d{3}$/.test(fraction) || asWritten - near > IMPLAUSIBLE_JUMP_SECONDS ? colonForDot : asWritten
+}
+
+//WebVTTParser silently drops any cue whose timestamp isn't exactly (HH:)MM:SS.mmm, but AI-generated and hand-edited
+//scripts can have looser ones like "1:03.200" or "04:36:180" - so timing lines are rewritten to the strict format first.
+function normalizeTimings(text: string): string {
+    let near = 0
+    const times = [...text.matchAll(TIMING_LINE)].map(([, startStamp, endStamp]) => {
+        const start = parseStamp(startStamp, near)
+        const end = parseStamp(endStamp, start)
+        near = start
+        return {start, end}
+    })
+    //a mistyped end (before its own start, or running well into the next line) stops where the next line starts
+    times.forEach((time, i) => {
+        const next = times[i + 1]?.start
+        if (next !== undefined && next > time.start && (time.end <= time.start || time.end - next > MAX_OVERLAP_SECONDS)) {
+            time.end = next
+        }
+    })
+    let i = 0
+    return text.replace(TIMING_LINE, () => {
+        const {start, end} = times[i++]
+        return `${formatVttTime(start)} --> ${formatVttTime(end)}`
+    })
+}
+
 export function getVtt(text: string): Line[] {
     const parser = new WebVTTParser()
-    const tree = parser.parse(text)
+    const tree = parser.parse(normalizeTimings(text))
 
     return tree.cues.map((cue) => ({
         start: cue.startTime,
@@ -242,6 +284,7 @@ export function buildUpdatedScript(fullVttText: string, sections: Marker[], sect
 
 //groups a script's cues by floor section (in marker order), for a plain read-through view - each group's
 //lines are whatever led up to that marker, same "majority overlap" boundary used everywhere else here.
+//Anything after the last marker goes in a final group of its own, so the whole script is always shown.
 //No markers at all just returns the whole script as one unlabeled group.
 export function groupScriptBySections(fullVttText: string, sections: Marker[]): {title: string, lines: Line[]}[] {
     const lines = getVtt(fullVttText)
@@ -250,12 +293,13 @@ export function groupScriptBySections(fullVttText: string, sections: Marker[]): 
     }
 
     const sorted = [...sections].sort((a, b) => a.markTime - b.markTime)
-    return sorted
-        .map(marker => {
-            const {lower, upper} = getPrecedingSectionBounds(sorted, marker)
-            return {title: marker.markerName, lines: lines.filter(l => isLineInSection(l, lower, upper))}
-        })
-        .filter(group => group.lines.length > 0)
+    const groups = sorted.map(marker => {
+        const {lower, upper} = getPrecedingSectionBounds(sorted, marker)
+        return {title: marker.markerName, lines: lines.filter(l => isLineInSection(l, lower, upper))}
+    })
+    const lastMarkTime = sorted[sorted.length - 1].markTime
+    groups.push({title: "Rest of the Script", lines: lines.filter(l => isLineInSection(l, lastMarkTime, Infinity))})
+    return groups.filter(group => group.lines.length > 0)
 }
 
 function normalizeWords(text: string): string[] {
